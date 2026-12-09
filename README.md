@@ -5,9 +5,14 @@ storage keys, HTTP endpoints, authentication, database metadata, and the
 lifecycle of their references to stored files.
 
 - `store`: local disk, root-scoped filesystem operations, byte limits, SHA-256,
-  MIME sniffing, and atomic publication after validation.
-- `imaging`: pixel-budgeted image probing and decoding, plus JPEG/PNG
-  thumbnails without embedded source metadata.
+  MIME sniffing, and atomic publication after validation. `PutLinked` stores
+  content once under `blobs/` and hard-links keys to it (`GCBlobs` reclaims
+  unlinked blobs); `CreateUpload`/`AppendUpload` run owner-scoped resumable
+  chunked uploads under `.tmp/uploads` (`GCUploads` drops stale ones). Both
+  directories are reserved and cannot be written as keys.
+- `imaging`: pixel-budgeted image probing and decoding, JPEG/PNG thumbnails
+  without embedded source metadata, and EXIF/XMP listing and stripping for
+  JPEG, PNG and WebP that keeps orientation without re-encoding pixels.
 
 Use the Go module directly or pin it in a consuming repo at `pkg/gomedia`
 with a local Go module replacement:
