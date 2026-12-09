@@ -104,8 +104,13 @@ func metadataParts(b []byte) (string, []metadataPart, error) {
 				return bad()
 			}
 			end := p + 12 + int(n)
-			if string(b[p+4:p+8]) == "eXIf" {
-				parts = append(parts, metadataPart{p, end, "EXIF", b[p+8 : end-4]})
+			switch payload := b[p+8 : end-4]; string(b[p+4:p+8]) {
+			case "eXIf":
+				parts = append(parts, metadataPart{p, end, "EXIF", payload})
+			case "iTXt":
+				if bytes.HasPrefix(payload, []byte("XML:com.adobe.xmp\x00")) {
+					parts = append(parts, metadataPart{p, end, "XMP", payload})
+				}
 			}
 			p = end
 		}

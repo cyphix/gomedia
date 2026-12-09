@@ -173,8 +173,12 @@ func TestStripPreservesOtherMetadata(t *testing.T) {
 	png := append([]byte("\x89PNG\r\n\x1a\n"), pngText...)
 	png = append(png, metadataChunk("png", orientationExif(1))...)
 	png = append(png, pngICC...)
+	xmp := []byte("XML:com.adobe.xmp\x00\x00\x00\x00\x00private")
+	pngXMP := binary.BigEndian.AppendUint32(nil, uint32(len(xmp)))
+	pngXMP = append(append(append(pngXMP, "iTXt"...), xmp...), 0, 0, 0, 0)
+	png = append(png, pngXMP...)
 	out, changed, err = StripExif(png)
-	if err != nil || !changed || !bytes.Contains(out, pngText) || !bytes.Contains(out, pngICC) {
+	if err != nil || !changed || !bytes.Contains(out, pngText) || !bytes.Contains(out, pngICC) || bytes.Contains(out, []byte("private")) {
 		t.Fatal(changed, err)
 	}
 	webpICC := []byte("ICCP\x03\x00\x00\x00abc\x00")
