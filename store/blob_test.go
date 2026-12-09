@@ -103,7 +103,7 @@ func TestReservedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{store.BlobDir, filepath.Join(store.BlobDir, "aa", "x"), ".tmp", filepath.Join(store.UploadDir, "x")} {
+	for _, key := range []string{store.BlobDir, filepath.Join(store.BlobDir, "aa", "x"), filepath.Join("BLOBS", "x"), ".tmp", filepath.Join(store.UploadDir, "x")} {
 		if _, err := s.Put(key, strings.NewReader("x"), store.PutOptions{MaxBytes: 1}); err == nil {
 			t.Errorf("Put(%q) succeeded", key)
 		}

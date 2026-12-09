@@ -203,7 +203,9 @@ func (s *Local) openRoot(key string) (*os.Root, error) {
 // writableKey rejects keys inside the areas the store manages itself.
 func writableKey(key string) error {
 	for _, dir := range []string{BlobDir, filepath.Dir(UploadDir)} {
-		if key == dir || strings.HasPrefix(key, dir+string(filepath.Separator)) {
+		// Fold case so aliases on case-insensitive filesystems are caught too.
+		if len(key) >= len(dir) && strings.EqualFold(key[:len(dir)], dir) &&
+			(len(key) == len(dir) || key[len(dir)] == filepath.Separator) {
 			return fmt.Errorf("invalid storage key: %s is reserved", dir)
 		}
 	}
