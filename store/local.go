@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 )
 
 var (
@@ -23,6 +25,10 @@ var (
 // Local stores files by caller-assigned, root-relative keys.
 type Local struct {
 	dir string
+	// blobMu serializes blob publication against GCBlobs so a sweep cannot
+	// remove a blob between its creation and the key linking it.
+	blobMu      sync.Mutex
+	uploadLocks keyedMutex
 }
 
 // NewLocal creates the storage directory if necessary.
@@ -58,6 +64,13 @@ type PutOptions struct {
 // Put streams a bounded upload to key. Until validation and publication
 // succeed, readers continue to see the previous file, if any.
 func (s *Local) Put(key string, src io.Reader, options PutOptions) (Metadata, error) {
+	return s.put(key, src, options, false)
+}
+
+func (s *Local) put(key string, src io.Reader, options PutOptions, link bool) (Metadata, error) {
+	if err := writableKey(key); err != nil {
+		return Metadata{}, err
+	}
 	if options.MaxBytes <= 0 {
 		return Metadata{}, errors.New("a positive byte limit is required")
 	}
@@ -74,6 +87,12 @@ func (s *Local) Put(key string, src io.Reader, options PutOptions) (Metadata, er
 
 	digest := sha256.New()
 	var n int64
+	var publish func(root *os.Root, tmp string) error
+	if link {
+		publish = func(root *os.Root, tmp string) error {
+			return s.publishBlob(root, tmp, key, hex.EncodeToString(digest.Sum(nil)))
+		}
+	}
 	err = s.write(key, func(f *os.File) error {
 		var err error
 		n, err = io.Copy(io.MultiWriter(f, digest), buffered)
@@ -95,7 +114,7 @@ func (s *Local) Put(key string, src io.Reader, options PutOptions) (Metadata, er
 			return options.Validate(mime, f)
 		}
 		return nil
-	})
+	}, publish)
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -116,10 +135,15 @@ func DetectMIME(head []byte) string {
 
 // Write publishes a generated file atomically after encode succeeds.
 func (s *Local) Write(key string, encode func(io.Writer) error) error {
-	return s.write(key, func(f *os.File) error { return encode(f) })
+	if err := writableKey(key); err != nil {
+		return err
+	}
+	return s.write(key, func(f *os.File) error { return encode(f) }, nil)
 }
 
-func (s *Local) write(key string, encode func(*os.File) error) error {
+// write stages encode's output beside key, then publishes it: by renaming it
+// to key, or through publish when given.
+func (s *Local) write(key string, encode func(*os.File) error, publish func(root *os.Root, tmp string) error) error {
 	root, err := s.openRoot(key)
 	if err != nil {
 		return err
@@ -142,6 +166,9 @@ func (s *Local) write(key string, encode func(*os.File) error) error {
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if publish != nil {
+		return publish(root, tmp)
 	}
 	return root.Rename(tmp, key)
 }
@@ -171,4 +198,16 @@ func (s *Local) openRoot(key string) (*os.Root, error) {
 		return nil, errors.New("invalid storage key")
 	}
 	return os.OpenRoot(s.dir)
+}
+
+// writableKey rejects keys inside the areas the store manages itself.
+func writableKey(key string) error {
+	for _, dir := range []string{BlobDir, filepath.Dir(UploadDir)} {
+		// Fold case so aliases on case-insensitive filesystems are caught too.
+		if len(key) >= len(dir) && strings.EqualFold(key[:len(dir)], dir) &&
+			(len(key) == len(dir) || key[len(dir)] == filepath.Separator) {
+			return fmt.Errorf("invalid storage key: %s is reserved", dir)
+		}
+	}
+	return nil
 }
