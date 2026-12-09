@@ -104,7 +104,7 @@ func metadataParts(b []byte) (string, []metadataPart, error) {
 				return bad()
 			}
 			end := p + 12 + int(n)
-			switch payload := b[p+8 : end-4]; string(b[p+4:p+8]) {
+			switch payload := b[p+8 : end-4]; string(b[p+4 : p+8]) {
 			case "eXIf":
 				parts = append(parts, metadataPart{p, end, "EXIF", payload})
 			case "iTXt":
